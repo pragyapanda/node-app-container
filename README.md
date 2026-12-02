@@ -1,5 +1,7 @@
 # nodejs template project
 
+A minimal Node server packaged in Docker, with tests and CI.
+
 This project serves as a template to create a basic hello world project with
 nodejs.
 
@@ -10,36 +12,33 @@ Use docker image to create a container and run a node js application. It also ex
 
 ```
 node-app-docker
+├── .github/workflows/ci.yml
 ├── Dockerfile
-├── index.htlm
+├── index.html
 ├── package.json
 ├── server.js
+├── test/server.test.js
 └── README.md
 ```
 
 ### Dockerfile
 
 ```bash
-FROM alpine:3.8
-
-RUN apk add --update nodejs nodejs-npm
+FROM node:22-alpine
 
 # Create app directory
 WORKDIR /usr/src/app
 
-# npm install
-RUN npm install
-
-COPY package.json ./
-
-# Bundle app source
-COPY . .
+# No runtime dependencies, so there is nothing to npm install
+COPY package.json server.js index.html ./
 
 # Expose port
 EXPOSE 8888
 
-CMD [ "node", "server.js" ]
+# Run as the unprivileged user that ships with the node image
+USER node
 
+CMD [ "node", "server.js" ]
 ```
 
 ### package.json
@@ -49,37 +48,50 @@ CMD [ "node", "server.js" ]
   "name": "docker_web_app",
   "version": "1.0.0",
   "description": "Node.js on Docker",
-  "author": "Snigdha Sambit Aryakumar <first.last@example.com>",
+  "author": "Pragya Panda",
+  "license": "Apache-2.0",
   "main": "server.js",
-  "dependencies": {
-    "express": "^4.16.1"
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
 ```
+
 ### server.js
 
-
 ```
-let http = require('http');
-let fs = require('fs');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
 
+const DEFAULT_INDEX = path.join(__dirname, 'index.html');
 
-let handleRequest = (request, response) => {
-    response.writeHead(200, {
-        'Content-Type': 'text/html'
+function createServer(indexPath = DEFAULT_INDEX) {
+    return http.createServer((request, response) => {
+        fs.readFile(indexPath, (error, data) => {
+            if (error) {
+                response.writeHead(404, { 'Content-Type': 'text/plain' });
+                response.end('AWW SNAP! File not found!');
+                return;
+            }
+            response.writeHead(200, { 'Content-Type': 'text/html' });
+            response.end(data);
+        });
     });
-    fs.readFile('./index.html', null, function (error, data) {
-        if (error) {
-            response.writeHead(404);
-            respone.write('AWW SNAP! File not found!');
-        } else {
-            response.write(data);
-        }
-    response.end();
-});
-};
-http.createServer(handleRequest).listen(8888);
+}
 
+if (require.main === module) {
+    const port = process.env.PORT || 8888;
+    createServer().listen(port, () => {
+        console.log(`Listening on port ${port}`);
+    });
+}
+
+module.exports = { createServer };
 ```
 
 ### index.html
@@ -93,7 +105,7 @@ http.createServer(handleRequest).listen(8888);
 </head>
 
 <body>
-    <h1>Hello, SREs, It's a beautiful day today!</h1>
+    <h1>Hello today, It's a beautiful day today!</h1>
 </body>
 
 </html>
@@ -116,6 +128,16 @@ docker run -p 8080:8888 node-app-docker:latest
 ```
 You can hit the browser at localhost:8080 to see the node application
 
+## Run the tests
+
+The tests use the built in Node test runner. They need Node 22 or newer.
+
+```bash
+npm test
+```
+
+CI runs the same command on every push to main and every pull request. It also checks that the Docker image builds.
+
 ## Build and test simultaneously 
 
 Suppose, you would like to change the application and want to see the changes without having to build the docker image from the scratch. Which is a fair requirement as you need to make the changes and test the results
@@ -123,22 +145,17 @@ Suppose, you would like to change the application and want to see the changes wi
 Let's change the Dockerfile a bit
 
 ```bash
+FROM node:22-alpine
 
-FROM alpine:3.8
- 
-RUN apk add --update nodejs nodejs-npm
- 
 # Create app directory
 WORKDIR /usr/src/app
- 
+
 COPY package.json ./
- 
-# npm install
-RUN npm install
- 
+
 # Expose port
 EXPOSE 8888
 
+USER node
 ```
 
 Build a new container
@@ -150,7 +167,7 @@ docker build -t node-app-docker .
 Spin a container using the new image
 
 ```bash
-docker run -it -p 8080:8888 -v ($pwd):/usr/src/app node-app-docker node server.js
+docker run -it -p 8080:8888 -v $(pwd):/usr/src/app node-app-docker node server.js
 ```
   
 `docker -it` will open the shell once the container is up and running and it will executes the "node server.js" command which starts the node server. Now if you change in anything the application, lets say the index.html, you will able to see the changes once you refresh the browser.
